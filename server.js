@@ -2,6 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { WebSocketServer } = require("ws");
+const geoip = require("geoip-country");
 
 const PORT = process.env.PORT || 3000;
 const BAD_WORDS = ["كلمة1", "كلمة2"]; // عدّل هذي القائمة وحط الكلمات اللي تبي تمنعها
@@ -44,8 +45,8 @@ const find = (ws) => {
     waiting = null;
     ws.partner = other;
     other.partner = ws;
-    send(ws, { t: "matched" });
-    send(other, { t: "matched" });
+    send(ws, { t: "matched", country: other.country });
+    send(other, { t: "matched", country: ws.country });
   } else {
     waiting = ws;
     send(ws, { t: "waiting" });
@@ -54,6 +55,9 @@ const find = (ws) => {
 
 wss.on("connection", (ws, req) => {
   ws.ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+  const cleanIp = ws.ip.replace(/^::ffff:/, "");
+  const geo = geoip.lookup(cleanIp);
+  ws.country = geo && geo.country ? geo.country : null;
   ws.partner = null;
   ws.alive = true;
   ws.last = 0;
