@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>غريبان | سولف مع شخص جديد</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8eef6;--ink:#14213d;--mine:#ffb703;--theirs:#ffffff;--muted:#5b6b86;--line:#c9d4e5;--btn:#14213d;--btnt:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1830;--ink:#e9eefb;--mine:#ffb703;--theirs:#1d2b4d;--muted:#93a3c4;--line:#27375e;--btn:#ffb703;--btnt:#14213d}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;padding:12px 18px;background:var(--btn);color:var(--btnt);font-weight:600}
+button.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--mine);outline-offset:2px}
+.screen{display:none;flex:1;flex-direction:column}
+.screen.on{display:flex}
+#home{align-items:center;justify-content:center;text-align:center;padding:28px;gap:18px}
+#home h1{font-size:clamp(40px,12vw,72px);margin:0;line-height:1.1}
+#home p{margin:0;max-width:30ch;color:var(--muted);line-height:1.8}
+.pair{position:relative;width:150px;height:96px;margin-bottom:6px}
+.pair i{position:absolute;width:92px;height:62px;border-radius:22px}
+.pair i:first-child{background:var(--mine);top:0;right:0;border-bottom-right-radius:6px}
+.pair i:last-child{background:var(--theirs);bottom:0;left:0;border-bottom-left-radius:6px;border:1.5px solid var(--line)}
+#home label{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--muted)}
+#start{font-size:18px;padding:14px 38px}
+#start:disabled{opacity:.4;cursor:not-allowed}
+.foot{font-size:12px;color:var(--muted)}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+#status{font-weight:600}
+#online{font-size:12px;color:var(--muted)}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:78%;padding:10px 14px;border-radius:18px;line-height:1.7;word-wrap:break-word;white-space:pre-wrap}
+.m.me{align-self:flex-start;background:var(--mine);color:#14213d;border-bottom-right-radius:5px}
+.m.them{align-self:flex-end;background:var(--theirs);border:1px solid var(--line);border-bottom-left-radius:5px}
+.sys{align-self:center;font-size:13px;color:var(--muted);text-align:center;padding:4px 0}
+#typing{height:20px;padding:0 18px;font-size:12px;color:var(--muted)}
+form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+input[type=text]{flex:1;font:inherit;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:var(--theirs);color:var(--ink);min-width:0}
+.bar{display:flex;gap:8px;padding:0 12px 10px}
+.bar button{flex:1;padding:9px}
+@media (prefers-reduced-motion:no-preference){.m{animation:pop .18s ease-out}@keyframes pop{from{transform:scale(.96);opacity:0}}}
+</style>
+</head>
+<body>
+
+<section id="home" class="screen on">
+  <div class="pair" aria-hidden="true"><i></i><i></i></div>
+  <h1>غريبان</h1>
+  <p>اضغط مرة وحدة، ونوصلك بشخص غريب تسولف معه بدون أسماء وبدون تسجيل. الرسائل ما تنحفظ.</p>
+  <label><input type="checkbox" id="age"> عمري 18 سنة أو أكثر، وألتزم بالاحترام</label>
+  <button id="start" disabled>ابدأ المحادثة</button>
+  <div class="foot">لا تشارك معلومات شخصية. تقدر تبلّغ عن أي شخص مسيء.</div>
+</section>
+
+<section id="chat" class="screen">
+  <header><span id="status">جاري البحث...</span><span id="online"></span></header>
+  <div id="log" aria-live="polite"></div>
+  <div id="typing"></div>
+  <div class="bar">
+    <button class="ghost" id="skip">تخطي (Esc)</button>
+    <button class="ghost" id="report">إبلاغ</button>
+    <button class="ghost" id="stop">خروج</button>
+  </div>
+  <form id="f">
+    <input type="text" id="txt" maxlength="500" placeholder="اكتب رسالتك..." autocomplete="off" disabled>
+    <button type="submit" id="send" disabled>إرسال</button>
+  </form>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const age=$("age"),start=$("start"),log=$("log"),txt=$("txt"),sendBtn=$("send");
+let ws=null,matched=false,typingTimer=null,lastTyping=0;
+
+age.onchange=()=>start.disabled=!age.checked;
+start.onclick=()=>{show("chat");connect()};
+$("stop").onclick=()=>{if(ws)ws.close();show("home")};
+$("skip").onclick=skip;
+$("report").onclick=()=>{
+  if(!matched)return;
+  if(confirm("تبي تبلّغ عن هذا الشخص وتنهي المحادثة؟"))ws.send(JSON.stringify({t:"report"}));
+};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("chat").classList.contains("on"))skip()});
+
+function show(id){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===id))}
+function sys(t){const d=document.createElement("div");d.className="sys";d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight}
+function bubble(t,me){const d=document.createElement("div");d.className="m "+(me?"me":"them");d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight}
+function setMatched(v){matched=v;txt.disabled=!v;sendBtn.disabled=!v;if(v)txt.focus()}
+function skip(){log.innerHTML="";setMatched(false);$("status").textContent="جاري البحث...";if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"skip"}))}
+
+function connect(){
+  log.innerHTML="";setMatched(false);$("status").textContent="جاري الاتصال...";
+  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host);
+  ws.onopen=()=>ws.send(JSON.stringify({t:"find"}));
+  ws.onclose=()=>{setMatched(false);if($("chat").classList.contains("on")){$("status").textContent="انقطع الاتصال";sys("انقطع الاتصال. ارجع واضغط خروج ثم ابدأ من جديد.")}};
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.t==="online")$("online").textContent=m.n+" متصل";
+    else if(m.t==="waiting"){$("status").textContent="جاري البحث عن شخص...";}
+    else if(m.t==="matched"){log.innerHTML="";setMatched(true);$("status").textContent="تتكلم مع غريب";sys("انربطت بشخص غريب. قل مرحبا!")}
+    else if(m.t==="msg"){$("typing").textContent="";bubble(m.text,false)}
+    else if(m.t==="typing"){$("typing").textContent="الغريب يكتب...";clearTimeout(typingTimer);typingTimer=setTimeout(()=>$("typing").textContent="",1500)}
+    else if(m.t==="left"){setMatched(false);$("status").textContent="انتهت المحادثة";sys("الغريب غادر. اضغط تخطي لتدور على شخص جديد.");$("typing").textContent=""}
+    else if(m.t==="reported"){log.innerHTML="";setMatched(false);$("status").textContent="جاري البحث...";sys("وصل بلاغك. نبحث لك عن شخص ثاني.");ws.send(JSON.stringify({t:"find"}))}
+    else if(m.t==="banned"){sys("تم إيقافك مؤقتًا بسبب بلاغات. حاول بعد ساعة.")}
+  };
+}
+
+$("f").onsubmit=e=>{
+  e.preventDefault();
+  const v=txt.value.trim();
+  if(!v||!matched)return;
+  ws.send(JSON.stringify({t:"msg",text:v}));
+  bubble(v,true);txt.value="";
+};
+txt.oninput=()=>{const n=Date.now();if(matched&&n-lastTyping>1000){lastTyping=n;ws.send(JSON.stringify({t:"typing"}))}};
+</script>
+</body>
+</html>
